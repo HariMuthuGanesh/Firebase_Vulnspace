@@ -8,9 +8,9 @@ import com.vulnspace.app.data.supabase.SupabaseApi
 import com.vulnspace.app.domain.model.ClaimHeadGrantResponse
 import com.vulnspace.app.domain.model.HeadApplicationStatusCheckResponse
 import io.github.jan.supabase.functions.functions
-import io.github.jan.supabase.gotrue.auth
-import io.github.jan.supabase.gotrue.providers.Google
-import io.github.jan.supabase.gotrue.providers.builtin.IDToken
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.Google
+import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

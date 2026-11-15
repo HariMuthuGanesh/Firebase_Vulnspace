@@ -7,7 +7,7 @@ import com.vulnspace.app.data.supabase.SupabaseApi
 import com.vulnspace.app.domain.model.AppNotification
 import com.vulnspace.app.domain.model.ContentDates
 import com.vulnspace.app.notifications.PushNotifications
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel

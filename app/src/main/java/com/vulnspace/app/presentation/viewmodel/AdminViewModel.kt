@@ -12,7 +12,7 @@ import com.vulnspace.app.ui.screens.AdminStats
 import com.vulnspace.app.ui.screens.ApprovalResult
 import com.vulnspace.app.ui.screens.DashboardState
 import io.github.jan.supabase.functions.functions
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel

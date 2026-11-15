@@ -2,8 +2,8 @@ package com.vulnspace.app.data.repository
 
 import com.vulnspace.app.data.supabase.SupabaseApi
 import io.github.jan.supabase.functions.functions
-import io.github.jan.supabase.gotrue.auth
-import io.github.jan.supabase.gotrue.providers.builtin.Email
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import io.ktor.client.statement.bodyAsText
@@ -23,7 +23,7 @@ class MemberAccountRepository {
 
     suspend fun recover(code: String): String {
         val result = recoveryRequest(buildJsonObject { put("action", "redeem"); put("code", code) })
-        SupabaseApi.client.auth.verifyEmailOtp(type = io.github.jan.supabase.gotrue.OtpType.Email.RECOVERY,
+        SupabaseApi.client.auth.verifyEmailOtp(type = io.github.jan.supabase.auth.OtpType.Email.RECOVERY,
             email = loginEmail(result["username"]!!.jsonPrimitive.content), token = result["otp"]!!.jsonPrimitive.content)
         return result["username"]!!.jsonPrimitive.content
     }
@@ -42,7 +42,7 @@ class MemberAccountRepository {
         recoveryRequest(buildJsonObject { put("action", "request_email"); put("username", normalizedUsername(username)) })
     }
     suspend fun recoverWithEmail(username: String, code: String) {
-        SupabaseApi.client.auth.verifyEmailOtp(type = io.github.jan.supabase.gotrue.OtpType.Email.RECOVERY,
+        SupabaseApi.client.auth.verifyEmailOtp(type = io.github.jan.supabase.auth.OtpType.Email.RECOVERY,
             email = loginEmail(username), token = code.trim())
     }
     companion object {

@@ -13,13 +13,17 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.google.firebase.Firebase
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.appCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.vulnspace.app.data.supabase.SupabaseApi
 import com.vulnspace.app.notifications.PushNotifications
 import com.vulnspace.app.presentation.navigation.VulnSpaceNavGraph
 import com.vulnspace.app.ui.theme.AppBackground
 import com.vulnspace.app.ui.theme.VulnSpaceTheme
-import io.github.jan.supabase.gotrue.auth
-import io.github.jan.supabase.gotrue.handleDeeplinks
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.handleDeeplinks
 
 class MainActivity : ComponentActivity() {
 
@@ -35,6 +39,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            val appCheck = FirebaseAppCheck.getInstance()
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+        }
+        if (BuildConfig.DEBUG) {
+            Firebase.appCheck.installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+        }
+        if (BuildConfig.DEBUG) {
+            val appCheck = FirebaseAppCheck.getInstance()
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+        }
         PushNotifications.channel(this)
         if (Build.VERSION.SDK_INT >= 33) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

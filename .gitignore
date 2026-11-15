@@ -93,3 +93,6 @@ package.json
 
 # Local graph inspection artifacts
 **/graphify-out/
+
+# Temporary screenshots
+*.png

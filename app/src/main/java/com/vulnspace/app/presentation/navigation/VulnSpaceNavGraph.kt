@@ -26,7 +26,7 @@ import com.vulnspace.app.presentation.viewmodel.CommunitySetupViewModel
 import com.vulnspace.app.presentation.viewmodel.HeadConsoleViewModel
 import com.vulnspace.app.presentation.viewmodel.*
 import com.vulnspace.app.data.supabase.SupabaseApi
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import com.vulnspace.app.ui.components.BottomNavigationBar
 import com.vulnspace.app.ui.screens.*
 import com.vulnspace.app.ui.theme.PrimaryBlue
@@ -409,6 +409,7 @@ private fun MemberNavGraph(
                     },
                     onReset = submitVm::reset,
                     onMetadataChange = submitVm::onMetadataChange,
+                    onToggleInferenceSource = submitVm::toggleInferenceSource,
                     onBack = {
                         submitVm.reset()
                         navController.popBackStack()

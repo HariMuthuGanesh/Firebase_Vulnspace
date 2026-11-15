@@ -17,7 +17,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.vulnspace.app.MainActivity
 import com.vulnspace.app.domain.model.AppNotification
 import com.vulnspace.app.data.supabase.SupabaseApi
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc

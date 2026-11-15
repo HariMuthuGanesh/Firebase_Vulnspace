@@ -7,7 +7,7 @@ import com.vulnspace.app.data.supabase.SupabaseApi
 import com.vulnspace.app.domain.model.Content
 import com.vulnspace.app.domain.model.ContentDates
 import com.vulnspace.app.ui.components.ContentCategory
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.flow.*

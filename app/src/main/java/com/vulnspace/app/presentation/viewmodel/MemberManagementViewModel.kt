@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.vulnspace.app.data.supabase.SupabaseApi
 import com.vulnspace.app.domain.model.Member
 import io.github.jan.supabase.functions.functions
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.flow.MutableStateFlow

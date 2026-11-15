@@ -28,7 +28,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vulnspace.app.data.supabase.SupabaseApi
 import com.vulnspace.app.ui.theme.*
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 
 @Composable
 fun NotificationAccess() {

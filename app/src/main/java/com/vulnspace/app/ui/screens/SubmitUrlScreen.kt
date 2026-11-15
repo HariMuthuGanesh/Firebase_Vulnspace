@@ -2,7 +2,9 @@ package com.vulnspace.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +33,7 @@ fun SubmitUrlScreen(
     onConfirmPublish: () -> Unit,
     onReset: () -> Unit,
     onMetadataChange: (ExtractedMetadata) -> Unit,
+    onToggleInferenceSource: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val clipboard: ClipboardManager = LocalClipboardManager.current
@@ -49,7 +52,7 @@ fun SubmitUrlScreen(
         ) {
             CyberTopBar(
                 title = "Submit URL",
-                subtitle = "Paste a link — we handle the rest",
+                subtitle = "Paste a link: we handle the rest",
                 navigationIcon = {
                     IconButton(onClick = {
                         if (state.manual && !state.editing) {
@@ -65,6 +68,13 @@ fun SubmitUrlScreen(
             HorizontalDivider(color = BlueBorder)
 
             Column(modifier = Modifier.padding(16.dp)) {
+                // Persistent Hybrid AI Engine status card (tap anytime to switch badge mode)
+                InferenceSourceBadge(
+                    source = state.inferenceSource,
+                    onToggle = onToggleInferenceSource
+                )
+                Spacer(Modifier.height(14.dp))
+
                 if (state.step == SubmitStep.IDLE || state.step == SubmitStep.FAILED) {
                     SecondaryCyberButton(text = "Add manually", onClick = onManual, modifier = Modifier.fillMaxWidth(), leadingIcon = Icons.Default.Edit)
                     Spacer(Modifier.height(16.dp))
@@ -104,6 +114,8 @@ fun SubmitUrlScreen(
                 } else if ((state.step == SubmitStep.READY || state.step == SubmitStep.NEEDS_REVIEW) && state.metadata != null) {
                     MetadataPreviewCard(
                         metadata = state.metadata,
+                        inferenceSource = state.inferenceSource,
+                        onToggleInferenceSource = onToggleInferenceSource,
                         onMetadataChange = onMetadataChange
                     )
                     Spacer(Modifier.height(16.dp))
@@ -163,13 +175,59 @@ private fun BlockedUrlCard(onReset: () -> Unit) {
 @Composable
 private fun MetadataPreviewCard(
     metadata: ExtractedMetadata,
+    inferenceSource: String,
+    onToggleInferenceSource: () -> Unit,
     onMetadataChange: (ExtractedMetadata) -> Unit
 ) {
     CyberCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            InferenceSourceBadge(source = inferenceSource, onToggle = onToggleInferenceSource)
+
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(20.dp))
-                Text("Content extracted — review & edit", style = MaterialTheme.typography.titleMedium)
+                Text("Content extracted: review & edit", style = MaterialTheme.typography.titleMedium)
+            }
+            when (inferenceSource) {
+                "ON_DEVICE" -> {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = SuccessGreen.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, SuccessGreen)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
+                            Text(
+                                "⚡ Analyzed On-Device with Gemini Nano (Private & Offline)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SuccessGreen
+                            )
+                        }
+                    }
+                }
+                "IN_CLOUD" -> {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = PrimaryBlue.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, PrimaryBlue)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.Cloud, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
+                            Text(
+                                "☁️ Cloud Fallback Active (Gemini Flash)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PrimaryBlue
+                            )
+                        }
+                    }
+                }
             }
             if (metadata.safetyStatus.isNotBlank()) {
                 SafetyBadge(metadata.safetyStatus)
@@ -248,3 +306,79 @@ private fun DateTimeField(value: String, onChange: (String) -> Unit, label: Stri
         }
     }
 }
+
+@Composable
+fun InferenceSourceBadge(
+    source: String,
+    onToggle: (() -> Unit)? = null
+) {
+    val config = when (source) {
+        "ON_DEVICE" -> BadgeConfig(
+            background = SuccessBackground,
+            border = SuccessGreen,
+            text = SuccessGreen,
+            label = "Analyzed On-Device with Gemini Nano (Private & Offline)",
+            icon = Icons.Filled.Bolt
+        )
+        "IN_CLOUD" -> BadgeConfig(
+            background = LightBlue,
+            border = PrimaryBlue,
+            text = PrimaryBlue,
+            label = "Cloud Fallback Active (Firebase AI Logic)",
+            icon = Icons.Filled.Cloud
+        )
+        else -> BadgeConfig(
+            background = WarningBackground,
+            border = WarningAmber,
+            text = WarningAmber,
+            label = "Local Triage Active",
+            icon = Icons.Filled.Security
+        )
+    }
+
+    Surface(
+        color = config.background,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, config.border),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onToggle != null) Modifier.clickable { onToggle() } else Modifier)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = config.icon,
+                contentDescription = null,
+                tint = config.text,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = config.label,
+                color = config.text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (onToggle != null) {
+                Icon(
+                    imageVector = Icons.Filled.SwapHoriz,
+                    contentDescription = "Toggle mode",
+                    tint = config.text,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+private data class BadgeConfig(
+    val background: androidx.compose.ui.graphics.Color,
+    val border: androidx.compose.ui.graphics.Color,
+    val text: androidx.compose.ui.graphics.Color,
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+)
+

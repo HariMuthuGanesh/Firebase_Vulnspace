@@ -105,4 +105,21 @@ class SubmitUrlNavigationTest {
         assertFalse("onReset must not be called when editing existing content", resetCalled)
         assertTrue("onBack must be called when editing to return to ContentDetail", backCalled)
     }
+
+    @Test
+    fun testInferenceSourceDefaultsToOnDevice() {
+        val vm = SubmitUrlViewModel()
+        assertEquals("ON_DEVICE", vm.uiState.value.inferenceSource)
+    }
+
+    @Test
+    fun testUrlChangeValidatesCorrectly() {
+        val vm = SubmitUrlViewModel()
+        vm.onUrlChange("https://ctftime.org/event/1234")
+        assertTrue(vm.uiState.value.isUrlValid)
+        assertEquals("https://ctftime.org/event/1234", vm.uiState.value.url)
+
+        vm.onUrlChange("not-a-valid-url")
+        assertFalse(vm.uiState.value.isUrlValid)
+    }
 }

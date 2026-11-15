@@ -3,7 +3,7 @@ package com.vulnspace.app.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vulnspace.app.data.supabase.SupabaseApi
-import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -52,7 +52,7 @@ class CreateNewPasswordViewModel : ViewModel() {
             _uiState.value = state.copy(isLoading = true, errorMessage = null)
             try {
                 // Update the user's password in Supabase Auth
-                SupabaseApi.client.auth.modifyUser {
+                SupabaseApi.client.auth.updateUser {
                     password = state.newPassword
                 }
                 
