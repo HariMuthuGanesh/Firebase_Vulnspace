@@ -96,3 +96,8 @@ package.json
 
 # Temporary screenshots
 *.png
+
+!supabase/tests/package.json
+!supabase/tests/package-lock.json
+
+.kotlin/

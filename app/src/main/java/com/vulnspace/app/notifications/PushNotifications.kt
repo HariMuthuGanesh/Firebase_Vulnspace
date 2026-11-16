@@ -44,7 +44,7 @@ object PushNotifications {
         FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
     }.getOrDefault(false)
 
-    fun configured(context: Context): Boolean = true
+    fun configured(context: Context): Boolean = isFcmAvailable(context)
 
     fun channel(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -82,6 +82,7 @@ object PushNotifications {
         }
         channel(context)
         val recipient = userId ?: prefs(context).getString("user_id", "") ?: ""
+        if (recipient.isBlank() || recipient != prefs(context).getString("user_id", null)) return
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("notification_id", notificationId)
@@ -100,16 +101,24 @@ object PushNotifications {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(pendingIntent)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
 
-        NotificationManagerCompat.from(context).notify(notificationId.hashCode(), notification)
+        NotificationManagerCompat.from(context).notify(notificationId, 0, notification)
     }
 
     fun bind(context: Context, userId: String) {
+        if (!SupabaseApi.configured) return
+        val previousUser = prefs(context).getString("user_id", null)
+        if (previousUser != userId) {
+            pending.value = null
+            NotificationManagerCompat.from(context).cancelAll()
+            prefs(context).edit().remove("last_notified_at").remove("token").apply()
+        }
         prefs(context).edit().putString("user_id", userId).apply()
         channel(context)
 
@@ -124,34 +133,20 @@ object PushNotifications {
             )
         }
 
-        // 2. Schedule periodic background sync for alerts (runs every 15 mins)
-        val periodicSync = PeriodicWorkRequestBuilder<NotificationSyncWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            "sync-alerts",
-            ExistingPeriodicWorkPolicy.KEEP,
-            periodicSync
-        )
-
-        // 3. Run an immediate one-time sync
-        val initialSync = OneTimeWorkRequestBuilder<NotificationSyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "initial-sync-alerts",
-            ExistingWorkPolicy.REPLACE,
-            initialSync
-        )
+        // Cancel polling work left by earlier app versions. FCM is the phone delivery channel.
+        WorkManager.getInstance(context).cancelUniqueWork("sync-alerts")
+        WorkManager.getInstance(context).cancelUniqueWork("initial-sync-alerts")
     }
 
     suspend fun unbind(context: Context) {
         pending.value = null
-        prefs(context).edit().remove("user_id").apply()
+        val token = prefs(context).getString("token", null)
+        prefs(context).edit().remove("user_id").remove("token").remove("last_notified_at").apply()
         WorkManager.getInstance(context).cancelUniqueWork("register-push")
         WorkManager.getInstance(context).cancelUniqueWork("sync-alerts")
+        WorkManager.getInstance(context).cancelUniqueWork("initial-sync-alerts")
         NotificationManagerCompat.from(context).cancelAll()
-        val token = prefs(context).getString("token", null) ?: return
+        if (token == null || !SupabaseApi.configured) return
         try { SupabaseApi.client.postgrest["device_tokens"].delete { filter { eq("fcm_token", token) } } } catch (_: Exception) { }
     }
 }
@@ -159,6 +154,7 @@ object PushNotifications {
 class PushRegistrationWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         return try {
+            if (!SupabaseApi.configured) return Result.success()
             SupabaseApi.client.auth.awaitInitialization()
             val user = SupabaseApi.client.auth.currentUserOrNull()?.id ?: return Result.success()
             val prefs = PushNotifications.prefs(applicationContext)
@@ -168,59 +164,13 @@ class PushRegistrationWorker(context: Context, params: WorkerParameters) : Corou
             val previous = prefs.getString("token", null)
             SupabaseApi.client.postgrest.rpc("register_device_token", buildJsonObject { put("p_token", token) })
             if (previous != null && previous != token) SupabaseApi.client.postgrest["device_tokens"].delete { filter { eq("fcm_token", previous) } }
+            if (prefs.getString("user_id", null) != user) {
+                SupabaseApi.client.postgrest["device_tokens"].delete { filter { eq("fcm_token", token); eq("user_id", user) } }
+                return Result.success()
+            }
             prefs.edit().putString("token", token).apply()
             Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (_: Exception) { if (runAttemptCount < 8) Result.retry() else Result.failure() }
-    }
-}
-
-class NotificationSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        return try {
-            SupabaseApi.client.auth.awaitInitialization()
-            val user = SupabaseApi.client.auth.currentUserOrNull()?.id ?: return Result.success()
-            val prefs = PushNotifications.prefs(applicationContext)
-            val boundUser = prefs.getString("user_id", null) ?: return Result.success()
-            if (boundUser != user) return Result.success()
-
-            val lastNotifiedTimestamp = prefs.getString("last_notified_at", null)
-
-            val unreadList = SupabaseApi.client.postgrest["notifications"]
-                .select {
-                    filter {
-                        eq("recipient_user_id", user)
-                        exact("read_at", null)
-                        if (!lastNotifiedTimestamp.isNullOrBlank()) {
-                            gt("created_at", lastNotifiedTimestamp)
-                        }
-                    }
-                    order("created_at", Order.DESCENDING)
-                    limit(10)
-                }
-                .decodeList<AppNotification>()
-
-            var newestTimestamp = lastNotifiedTimestamp
-            for (alert in unreadList) {
-                PushNotifications.showNotification(
-                    context = applicationContext,
-                    notificationId = alert.id,
-                    title = alert.title.ifBlank { "New Community Alert" },
-                    body = alert.body,
-                    contentId = alert.contentId,
-                    userId = user
-                )
-                if (newestTimestamp == null || alert.createdAt > newestTimestamp) {
-                    newestTimestamp = alert.createdAt
-                }
-            }
-
-            if (newestTimestamp != null) {
-                prefs.edit().putString("last_notified_at", newestTimestamp).apply()
-            }
-
-            Result.success()
-        } catch (_: Exception) {
-            Result.retry()
-        }
     }
 }

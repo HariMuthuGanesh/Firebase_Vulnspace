@@ -409,7 +409,7 @@ private fun MemberNavGraph(
                     },
                     onReset = submitVm::reset,
                     onMetadataChange = submitVm::onMetadataChange,
-                    onToggleInferenceSource = submitVm::toggleInferenceSource,
+                    onPauseAnalysis = submitVm::pauseAnalysis,
                     onBack = {
                         submitVm.reset()
                         navController.popBackStack()

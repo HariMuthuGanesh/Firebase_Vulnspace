@@ -1,3 +1,4 @@
+import { fcmMessage, type PushJob } from '../_shared/fcm-message.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { JWT } from 'npm:google-auth-library@9.15.1';
 
@@ -17,53 +18,34 @@ Deno.serve(async (req: Request) => {
     const claimed = await db.rpc('claim_push_deliveries');
     if (claimed.error) throw claimed.error;
     let sent = 0;
-    for (const job of claimed.data ?? []) {
-      try {
-        const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
-          method: 'POST', signal: AbortSignal.timeout(10000),
-          headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: {
-            token: job.token,
-            notification: {
-              title: job.title,
-              body: job.body,
-            },
-            data: {
-              notification_id: job.notification_id,
-              recipient_user_id: job.user_id,
-              content_id: job.content_id ?? '',
-              title: job.title,
-              body: job.body,
-            },
-            android: {
-              priority: 'HIGH',
-              ttl: '3600s',
-              collapse_key: job.notification_id,
-              notification: {
-                channel_id: 'community_alerts',
-                priority: 'HIGH',
-                default_sound: true,
-              },
-            },
-          } }),
-        });
-        if (response.ok) {
-          const result = await db.from('push_deliveries').update({ sent_at: new Date().toISOString(), lease_until: null }).eq('id', job.delivery_id);
-          if (result.error) throw result.error;
-          sent++;
-        } else {
-          const result = await response.json().catch(() => ({}));
-          const unregistered = result?.error?.details?.some((x: { errorCode?: string }) => x.errorCode === 'UNREGISTERED');
-          if (unregistered) await db.from('device_tokens').delete().eq('fcm_token', job.token).eq('user_id', job.user_id);
-          else throw new Error('Delivery failed');
+    const jobs = (claimed.data ?? []) as (PushJob & { delivery_id: string; attempts: number })[];
+    // At most five requests at once keeps a full batch inside its five-minute lease.
+    for (let offset = 0; offset < jobs.length; offset += 5) {
+      await Promise.all(jobs.slice(offset, offset + 5).map(async (job) => {
+        try {
+          const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
+            method: 'POST', signal: AbortSignal.timeout(10000),
+            headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(fcmMessage(job)),
+          });
+          if (response.ok) {
+            const result = await db.from('push_deliveries').update({ sent_at: new Date().toISOString(), lease_until: null }).eq('id', job.delivery_id);
+            if (result.error) throw result.error;
+            sent++;
+          } else {
+            const result = await response.json().catch(() => ({}));
+            const unregistered = result?.error?.details?.some((x: { errorCode?: string }) => x.errorCode === 'UNREGISTERED');
+            if (unregistered) await db.from('device_tokens').delete().eq('fcm_token', job.token).eq('user_id', job.user_id);
+            else throw new Error('Delivery failed');
+          }
+        } catch {
+          await db.from('push_deliveries').update({
+            lease_until: null,
+            available_at: new Date(Date.now() + Math.min(3600, 30 * 2 ** job.attempts) * 1000).toISOString(),
+            failed_at: job.attempts >= 8 ? new Date().toISOString() : null,
+          }).eq('id', job.delivery_id);
         }
-      } catch {
-        await db.from('push_deliveries').update({
-          lease_until: null,
-          available_at: new Date(Date.now() + Math.min(3600, 30 * 2 ** job.attempts) * 1000).toISOString(),
-          failed_at: job.attempts >= 8 ? new Date().toISOString() : null,
-        }).eq('id', job.delivery_id);
-      }
+      }));
     }
     return Response.json({ processed: claimed.data?.length ?? 0, sent });
   } catch {

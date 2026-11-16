@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"test":"cd ../.. && node supabase/tests/head-workflow.mjs && node supabase/tests/community-workflows.mjs"},"devDependencies":{"@electric-sql/pglite":"0.5.16"}}

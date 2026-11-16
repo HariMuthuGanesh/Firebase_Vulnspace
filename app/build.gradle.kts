@@ -18,13 +18,14 @@ android {
         versionCode = 2
         versionName = "1.0.1"
 
-        fun configString(name: String): String {
-            val value = providers.environmentVariable(name).orElse("").get()
+        fun configString(name: String, defaultValue: String = ""): String {
+            val value = providers.environmentVariable(name).orElse(defaultValue).get()
             require(!value.contains('\n') && !value.contains('\r')) { "Invalid build configuration" }
             return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         }
         buildConfigField("String", "SUPABASE_URL", configString("VULNSPACE_SUPABASE_URL"))
         buildConfigField("String", "SUPABASE_ANON_KEY", configString("VULNSPACE_SUPABASE_ANON_KEY"))
+        buildConfigField("String", "AI_CLOUD_MODEL", configString("VULNSPACE_AI_CLOUD_MODEL", "gemini-3.8-flash"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -115,6 +116,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 
     // Ktor for Supabase (OkHttp engine required for WebSockets / Realtime)
+    implementation(platform("io.ktor:ktor-bom:3.2.4"))
+    androidTestImplementation(platform("io.ktor:ktor-bom:3.2.4"))
     implementation("io.ktor:ktor-client-okhttp")
     implementation("io.ktor:ktor-client-content-negotiation")
     implementation("io.ktor:ktor-serialization-kotlinx-json")

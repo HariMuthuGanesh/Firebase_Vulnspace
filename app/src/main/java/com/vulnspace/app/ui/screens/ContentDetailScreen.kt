@@ -184,14 +184,16 @@ fun ContentDetailScreen(
                     SecondaryCyberButton(
                         text = if (reminderEnabled) "Turn off reminder" else "Notify me",
                         onClick = onNotify,
-                        enabled = !reminderBusy && (reminderEnabled || !content.registrationDeadline.isNullOrBlank() || !content.startDate.isNullOrBlank()),
+                        enabled = !reminderBusy && (reminderEnabled || listOf(content.registrationDeadline, content.startDate).any { date ->
+                            !date.isNullOrBlank() && !com.vulnspace.app.domain.model.ContentDates.isPast(date)
+                        }),
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = Icons.Default.Notifications
                     )
                     if (content.registrationDeadline.isNullOrBlank() && content.startDate.isNullOrBlank()) {
                         Text("No dates configured for this event", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     } else if (reminderEnabled) {
-                        Text("You will receive notifications 24 hours and 1 hour before deadlines or start times", style = MaterialTheme.typography.bodySmall, color = PrimaryBlue)
+                        Text("Reminder enabled", style = MaterialTheme.typography.bodySmall, color = PrimaryBlue)
                     }
                 }
                 // Open link button

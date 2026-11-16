@@ -5,45 +5,18 @@ import kotlinx.serialization.Serializable
 
 enum class ContentType { EVENT, RESOURCE }
 
-/**
- * Minimal, API-24-safe date helpers (no java.time, which needs API 26+).
- */
 object ContentDates {
-    /** Whole days until the given ISO-8601 timestamp; null when unknown/past. */
-    fun daysUntil(isoTimestamp: String?): Int? {
-        if (isoTimestamp.isNullOrBlank()) return null
-        return try {
-            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-            fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-            val target = fmt.parse(isoTimestamp.take(10)) ?: return null
-            val today = fmt.parse(fmt.format(java.util.Date())) ?: return null
-            val days = ((target.time - today.time) / 86_400_000L).toInt()
-            if (days < 0) null else days
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun daysUntil(isoTimestamp: String?): Int? = runCatching {
+        val target = java.time.OffsetDateTime.parse(isoTimestamp).toInstant()
+        val now = java.time.Instant.now()
+        if (target <= now) null else java.time.Duration.between(now, target).toDays().toInt()
+    }.getOrNull()
 
-    /** Returns true if the given ISO-8601 timestamp is strictly before the current day. */
-    fun isPast(isoTimestamp: String?): Boolean {
-        if (isoTimestamp.isNullOrBlank()) return false
-        return try {
-            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-            fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-            val target = fmt.parse(isoTimestamp.take(10)) ?: return false
-            val today = fmt.parse(fmt.format(java.util.Date())) ?: return false
-            target.time < today.time
-        } catch (_: Exception) {
-            false
-        }
-    }
+    fun isPast(isoTimestamp: String?): Boolean = runCatching {
+        java.time.OffsetDateTime.parse(isoTimestamp).toInstant() <= java.time.Instant.now()
+    }.getOrDefault(false)
 
-    /** Current time as a Postgres-compatible ISO-8601 UTC string. */
-    fun nowIso(): String {
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
-        fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-        return fmt.format(java.util.Date())
-    }
+    fun nowIso(): String = java.time.Instant.now().toString()
 }
 
 /**
@@ -85,6 +58,7 @@ data class Content(
         get() {
             if (contentType != "EVENT") return false
             if (status.equals("EXPIRED", ignoreCase = true) || status.equals("ARCHIVED", ignoreCase = true)) return true
+            if (!registrationDeadline.isNullOrBlank() && ContentDates.isPast(registrationDeadline)) return true
             if (!endDate.isNullOrBlank()) return ContentDates.isPast(endDate)
             if (!startDate.isNullOrBlank() && registrationDeadline.isNullOrBlank()) return ContentDates.isPast(startDate)
             if (!registrationDeadline.isNullOrBlank()) return ContentDates.isPast(registrationDeadline)

@@ -2,7 +2,9 @@ package com.vulnspace.app.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.vulnspace.app.data.ai.HybridContentExtractor
+import com.vulnspace.app.data.ai.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -26,46 +28,56 @@ data class SubmitUrlUiState(
     val metadata: ExtractedMetadata? = null,
     val errorMessage: String? = null,
     val selectedCategory: String = "",
-    val inferenceSource: String = "ON_DEVICE"
+    val inferenceSource: ExtractionSource? = null
 )
 
-class SubmitUrlViewModel : ViewModel() {
+class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContentExtractor()) : ViewModel() {
+    private var extractionJob: Job? = null
     private val _uiState = MutableStateFlow(SubmitUrlUiState())
     val uiState: StateFlow<SubmitUrlUiState> = _uiState.asStateFlow()
 
     fun startManual(communityId: String) {
+        extractionJob?.cancel()
         _uiState.value = SubmitUrlUiState(communityId = communityId, manual = true, step = SubmitStep.READY, metadata = ExtractedMetadata())
     }
     fun edit(content: com.vulnspace.app.domain.model.Content) {
+        extractionJob?.cancel()
         _uiState.value = SubmitUrlUiState(
             communityId = content.communityId, contentId = content.id, url = content.sourceUrl,
             manual = true, editing = true, step = SubmitStep.READY,
             metadata = ExtractedMetadata(title = content.title, description = content.description.orEmpty(), category = content.category,
                 organizer = content.organizer.orEmpty(), registrationDeadline = content.registrationDeadline.orEmpty(),
-                startDate = content.startDate.orEmpty(), endDate = content.endDate.orEmpty(), tags = content.tags.joinToString(", "), safetyStatus = content.safetyStatus.orEmpty())
+                startDate = content.startDate.orEmpty(), endDate = content.endDate.orEmpty(),
+                mode = content.mode.orEmpty(), location = content.location.orEmpty(), tags = content.tags.joinToString(", "), safetyStatus = content.safetyStatus.orEmpty())
         )
     }
 
     fun onUrlChange(url: String) {
-        val valid = runCatching { java.net.URI(url.trim()).let { it.scheme in listOf("http", "https") && !it.host.isNullOrBlank() && it.rawUserInfo == null } }.getOrDefault(false)
-        _uiState.update { it.copy(url = url, isUrlValid = valid, errorMessage = null) }
+        if (_uiState.value.isPublishing) return
+        extractionJob?.cancel()
+        val valid = runCatching { PublicPagePolicy.url(url.trim()) }.isSuccess
+        _uiState.update {
+            if (it.manual) it.copy(url = url, isUrlValid = valid, errorMessage = null)
+            else it.copy(url = url, isUrlValid = valid, errorMessage = null,
+                step = SubmitStep.IDLE, metadata = null, inferenceSource = null)
+        }
     }
 
     fun onCategoryChange(cat: String) = _uiState.update { it.copy(selectedCategory = cat) }
 
-    fun onMetadataChange(metadata: ExtractedMetadata) = _uiState.update { it.copy(metadata = metadata) }
+    fun onMetadataChange(metadata: ExtractedMetadata) {
+        if (!_uiState.value.isPublishing) _uiState.update { it.copy(metadata = metadata) }
+    }
 
-    fun toggleInferenceSource() {
-        val next = when (_uiState.value.inferenceSource) {
-            "ON_DEVICE" -> "IN_CLOUD"
-            "IN_CLOUD" -> "FALLBACK"
-            else -> "ON_DEVICE"
+    fun pauseAnalysis() {
+        if (_uiState.value.step == SubmitStep.ANALYZING_PAGE) {
+            extractionJob?.cancel()
+            _uiState.update { it.copy(step = SubmitStep.IDLE, errorMessage = null) }
         }
-        _uiState.update { it.copy(inferenceSource = next) }
     }
 
     fun submit(communityId: String) {
-        if (_uiState.value.step == SubmitStep.ANALYZING_PAGE) return
+        if (_uiState.value.step == SubmitStep.ANALYZING_PAGE || _uiState.value.isPublishing) return
         val url = _uiState.value.url.trim()
         if (!_uiState.value.isUrlValid) {
             _uiState.update { it.copy(errorMessage = "Please enter a valid URL starting with https://") }
@@ -76,23 +88,25 @@ class SubmitUrlViewModel : ViewModel() {
             return
         }
 
-        viewModelScope.launch {
+        _uiState.update { it.copy(communityId = communityId, step = SubmitStep.ANALYZING_PAGE, errorMessage = null) }
+        extractionJob = viewModelScope.launch {
             try {
-                _uiState.update { it.copy(communityId = communityId, step = SubmitStep.ANALYZING_PAGE, errorMessage = null) }
-                val extractionResult = HybridContentExtractor.extract(url)
+                val extractionResult = extractor.extract(url)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 extractionResult.onSuccess { extracted ->
+                    if (_uiState.value.url.trim() != url) return@onSuccess
                     val metadata = ExtractedMetadata(
                         title = extracted.title,
                         description = extracted.description,
-                        category = _uiState.value.selectedCategory.ifBlank { extracted.category },
+                        category = _uiState.value.selectedCategory.ifBlank { extracted.category.name },
                         organizer = extracted.organizer,
-                        registrationDeadline = extracted.registrationDeadline,
-                        startDate = extracted.startDate,
-                        endDate = extracted.endDate,
-                        mode = extracted.mode,
+                        registrationDeadline = extracted.registrationDeadline.orEmpty(),
+                        startDate = extracted.startDate.orEmpty(),
+                        endDate = extracted.endDate.orEmpty(),
+                        mode = extracted.isOnline?.let { if (it) "ONLINE" else "OFFLINE" }.orEmpty(),
                         location = extracted.location,
-                        tags = extracted.tags,
-                        safetyStatus = "SAFE"
+                        tags = extracted.tags.joinToString(", "),
+                        safetyStatus = "UNKNOWN"
                     )
                     _uiState.update {
                         it.copy(
@@ -103,11 +117,11 @@ class SubmitUrlViewModel : ViewModel() {
                             errorMessage = null
                         )
                     }
-                }.onFailure { err ->
+                }.onFailure {
                     _uiState.update {
                         it.copy(
                             step = SubmitStep.FAILED,
-                            errorMessage = err.message ?: "Could not process the link. Please try again."
+                            errorMessage = "Could not read this page. Retry or add details manually."
                         )
                     }
                 }
@@ -117,7 +131,7 @@ class SubmitUrlViewModel : ViewModel() {
                 _uiState.update {
                     it.copy(
                         step = SubmitStep.FAILED,
-                        errorMessage = "Could not process the link: ${e.message}"
+                        errorMessage = "Could not read this page. Retry or add details manually."
                     )
                 }
             }
@@ -127,12 +141,12 @@ class SubmitUrlViewModel : ViewModel() {
     fun confirmPublish(onSuccess: () -> Unit) {
         val current = _uiState.value
         val metadata = current.metadata ?: return
-        if (current.isPublishing) return
+        if (current.isPublishing || current.step !in listOf(SubmitStep.READY, SubmitStep.NEEDS_REVIEW)) return
+        _uiState.update { it.copy(isPublishing = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isPublishing = true, errorMessage = null) }
             try {
                 com.vulnspace.app.data.repository.ContentRepository().save(current.communityId, current.contentId, current.url, metadata)
-                reset()
+                _uiState.value = SubmitUrlUiState()
                 onSuccess()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: IllegalArgumentException) {
@@ -143,5 +157,9 @@ class SubmitUrlViewModel : ViewModel() {
         }
     }
 
-    fun reset() = _uiState.update { SubmitUrlUiState() }
+    fun reset() {
+        if (_uiState.value.isPublishing) return
+        extractionJob?.cancel()
+        _uiState.value = SubmitUrlUiState()
+    }
 }

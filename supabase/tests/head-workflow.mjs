@@ -1,5 +1,5 @@
 process.on('uncaughtException', e => { console.error(e.message, e.where || ''); process.exit(1); });
-import { PGlite } from '../../.gradle/workflow-tests/node_modules/@electric-sql/pglite/dist/index.js';
+import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 const db = new PGlite();
 await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;

@@ -75,6 +75,11 @@ fun NotificationAccess() {
         }
     }
 
+    if (!PushNotifications.configured(context)) {
+        Text("Phone notifications unavailable", modifier = Modifier.padding(16.dp),
+            style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        return
+    }
     if (!enabled) {
         Card(
             modifier = Modifier
@@ -105,7 +110,7 @@ fun NotificationAccess() {
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Enable to receive instant alerts when new content is added.",
+                        text = "Community alerts remain available in your inbox.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -141,7 +146,7 @@ fun NotificationAccess() {
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Phone alerts active",
+                    text = "Phone notifications enabled",
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
@@ -153,7 +158,7 @@ fun NotificationAccess() {
                             context = context,
                             notificationId = "test_${System.currentTimeMillis()}",
                             title = "VulnSpace Notifications Active",
-                            body = "You will get instant alerts on your phone whenever new content is added.",
+                            body = "Test notification",
                             contentId = null
                         )
                     },

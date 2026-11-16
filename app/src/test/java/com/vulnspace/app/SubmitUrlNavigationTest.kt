@@ -107,9 +107,9 @@ class SubmitUrlNavigationTest {
     }
 
     @Test
-    fun testInferenceSourceDefaultsToOnDevice() {
+    fun testInferenceSourceIsUnknownBeforeAnalysis() {
         val vm = SubmitUrlViewModel()
-        assertEquals("ON_DEVICE", vm.uiState.value.inferenceSource)
+        assertNull(vm.uiState.value.inferenceSource)
     }
 
     @Test

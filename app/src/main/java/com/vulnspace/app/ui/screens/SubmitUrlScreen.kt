@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vulnspace.app.presentation.viewmodel.*
+import com.vulnspace.app.data.ai.ExtractionSource
 import com.vulnspace.app.ui.components.*
 import com.vulnspace.app.ui.theme.*
 
@@ -33,9 +34,18 @@ fun SubmitUrlScreen(
     onConfirmPublish: () -> Unit,
     onReset: () -> Unit,
     onMetadataChange: (ExtractedMetadata) -> Unit,
-    onToggleInferenceSource: () -> Unit = {},
+    onPauseAnalysis: () -> Unit = {},
     onBack: () -> Unit
 ) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val pause by rememberUpdatedState(onPauseAnalysis)
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) pause()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer); pause() }
+    }
     val clipboard: ClipboardManager = LocalClipboardManager.current
     val isAnalyzing = state.step != SubmitStep.IDLE && state.step != SubmitStep.READY
         && state.step != SubmitStep.FAILED && state.step != SubmitStep.BLOCKED && state.step != SubmitStep.NEEDS_REVIEW
@@ -52,7 +62,6 @@ fun SubmitUrlScreen(
         ) {
             CyberTopBar(
                 title = "Submit URL",
-                subtitle = "Paste a link: we handle the rest",
                 navigationIcon = {
                     IconButton(onClick = {
                         if (state.manual && !state.editing) {
@@ -68,13 +77,6 @@ fun SubmitUrlScreen(
             HorizontalDivider(color = BlueBorder)
 
             Column(modifier = Modifier.padding(16.dp)) {
-                // Persistent Hybrid AI Engine status card (tap anytime to switch badge mode)
-                InferenceSourceBadge(
-                    source = state.inferenceSource,
-                    onToggle = onToggleInferenceSource
-                )
-                Spacer(Modifier.height(14.dp))
-
                 if (state.step == SubmitStep.IDLE || state.step == SubmitStep.FAILED) {
                     SecondaryCyberButton(text = "Add manually", onClick = onManual, modifier = Modifier.fillMaxWidth(), leadingIcon = Icons.Default.Edit)
                     Spacer(Modifier.height(16.dp))
@@ -97,7 +99,7 @@ fun SubmitUrlScreen(
                     keyboardType = KeyboardType.Uri,
                     isError = state.errorMessage != null,
                     errorMessage = state.errorMessage,
-                    enabled = !isAnalyzing
+                    enabled = !isAnalyzing && !state.isPublishing
                 )
 
                 Spacer(Modifier.height(12.dp))
@@ -115,7 +117,6 @@ fun SubmitUrlScreen(
                     MetadataPreviewCard(
                         metadata = state.metadata,
                         inferenceSource = state.inferenceSource,
-                        onToggleInferenceSource = onToggleInferenceSource,
                         onMetadataChange = onMetadataChange
                     )
                     Spacer(Modifier.height(16.dp))
@@ -148,7 +149,7 @@ private fun AnalysisProgressCard() {
     CyberCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text("Analyzing link?", style = MaterialTheme.typography.titleMedium)
+            Text("Analyzing link", style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -161,11 +162,6 @@ private fun BlockedUrlCard(onReset: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text("Link cannot be published", style = MaterialTheme.typography.titleMedium, color = DangerRed)
             Spacer(Modifier.height(8.dp))
-            Text(
-                "This link has been flagged as potentially unsafe and cannot be shared in your community. " +
-                "If you believe this is incorrect, you can report the issue.",
-                style = MaterialTheme.typography.bodyMedium
-            )
             Spacer(Modifier.height(16.dp))
             SecondaryCyberButton(text = "Try a different link", onClick = onReset, modifier = Modifier.fillMaxWidth())
         }
@@ -175,63 +171,13 @@ private fun BlockedUrlCard(onReset: () -> Unit) {
 @Composable
 private fun MetadataPreviewCard(
     metadata: ExtractedMetadata,
-    inferenceSource: String,
-    onToggleInferenceSource: () -> Unit,
+    inferenceSource: ExtractionSource?,
     onMetadataChange: (ExtractedMetadata) -> Unit
 ) {
     CyberCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            InferenceSourceBadge(source = inferenceSource, onToggle = onToggleInferenceSource)
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(20.dp))
-                Text("Content extracted: review & edit", style = MaterialTheme.typography.titleMedium)
-            }
-            when (inferenceSource) {
-                "ON_DEVICE" -> {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = SuccessGreen.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, SuccessGreen)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Filled.Bolt, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                            Text(
-                                "⚡ Analyzed On-Device with Gemini Nano (Private & Offline)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = SuccessGreen
-                            )
-                        }
-                    }
-                }
-                "IN_CLOUD" -> {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = PrimaryBlue.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, PrimaryBlue)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Filled.Cloud, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                            Text(
-                                "☁️ Cloud Fallback Active (Gemini Flash)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = PrimaryBlue
-                            )
-                        }
-                    }
-                }
-            }
-            if (metadata.safetyStatus.isNotBlank()) {
-                SafetyBadge(metadata.safetyStatus)
-            }
+            if (inferenceSource != null) InferenceSourceBadge(inferenceSource)
+            Text("Review details", style = MaterialTheme.typography.titleMedium)
             OutlinedCyberTextField(
                 value = metadata.title,
                 onValueChange = { onMetadataChange(metadata.copy(title = it)) },
@@ -266,6 +212,19 @@ private fun MetadataPreviewCard(
                 label = "Organizer",
                 leadingIcon = Icons.Filled.Business
             )
+            OutlinedCyberTextField(value = metadata.location,
+                onValueChange = { onMetadataChange(metadata.copy(location = it)) }, label = "Location")
+            var modeMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { modeMenu = true }) { Text(metadata.mode.ifBlank { "Mode" }) }
+                DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                    listOf("" to "Unspecified", "ONLINE" to "Online", "OFFLINE" to "In person").forEach { (value, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            onMetadataChange(metadata.copy(mode = value)); modeMenu = false
+                        })
+                    }
+                }
+            }
             if (metadata.category in listOf("CTF", "HACKATHON", "INTERNSHIP", "CONFERENCE", "WORKSHOP")) {
                 DateTimeField(value = metadata.registrationDeadline, onChange = { onMetadataChange(metadata.copy(registrationDeadline = it)) }, label = "Registration deadline")
                 DateTimeField(value = metadata.startDate, onChange = { onMetadataChange(metadata.copy(startDate = it)) }, label = "Starts")
@@ -281,9 +240,7 @@ private fun DateTimeField(value: String, onChange: (String) -> Unit, label: Stri
     val context = androidx.compose.ui.platform.LocalContext.current
     val calendar = java.util.Calendar.getInstance()
     if (value.isNotBlank()) runCatching {
-        val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
-        format.timeZone = java.util.TimeZone.getTimeZone("UTC")
-        calendar.time = format.parse(value.take(19))!!
+        calendar.timeInMillis = java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli()
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium)
@@ -308,77 +265,14 @@ private fun DateTimeField(value: String, onChange: (String) -> Unit, label: Stri
 }
 
 @Composable
-fun InferenceSourceBadge(
-    source: String,
-    onToggle: (() -> Unit)? = null
-) {
-    val config = when (source) {
-        "ON_DEVICE" -> BadgeConfig(
-            background = SuccessBackground,
-            border = SuccessGreen,
-            text = SuccessGreen,
-            label = "Analyzed On-Device with Gemini Nano (Private & Offline)",
-            icon = Icons.Filled.Bolt
-        )
-        "IN_CLOUD" -> BadgeConfig(
-            background = LightBlue,
-            border = PrimaryBlue,
-            text = PrimaryBlue,
-            label = "Cloud Fallback Active (Firebase AI Logic)",
-            icon = Icons.Filled.Cloud
-        )
-        else -> BadgeConfig(
-            background = WarningBackground,
-            border = WarningAmber,
-            text = WarningAmber,
-            label = "Local Triage Active",
-            icon = Icons.Filled.Security
-        )
+fun InferenceSourceBadge(source: ExtractionSource) {
+    val label = when (source) {
+        ExtractionSource.ON_DEVICE -> "Analyzed on device"
+        ExtractionSource.CLOUD -> "Analyzed in cloud"
+        ExtractionSource.METADATA_ONLY -> "Page metadata only"
     }
-
-    Surface(
-        color = config.background,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, config.border),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onToggle != null) Modifier.clickable { onToggle() } else Modifier)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = config.icon,
-                contentDescription = null,
-                tint = config.text,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = config.label,
-                color = config.text,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            if (onToggle != null) {
-                Icon(
-                    imageVector = Icons.Filled.SwapHoriz,
-                    contentDescription = "Toggle mode",
-                    tint = config.text,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
+    Surface(color = LightBlue, shape = RoundedCornerShape(8.dp)) {
+        Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            color = PrimaryBlue, style = MaterialTheme.typography.labelMedium)
     }
 }
-
-private data class BadgeConfig(
-    val background: androidx.compose.ui.graphics.Color,
-    val border: androidx.compose.ui.graphics.Color,
-    val text: androidx.compose.ui.graphics.Color,
-    val label: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector
-)
-
