@@ -136,7 +136,9 @@ class SessionViewModel(application: android.app.Application) : androidx.lifecycl
 
                         if (profileResult.isNotEmpty()) {
                             val profile = profileResult.first()
-                            val isPasswordConfigured = profile["password_configured"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+                            val isPasswordConfigured = profile["password_configured"]?.jsonPrimitive?.booleanOrNull
+                                ?: profile["password_configured"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+                                ?: false
                             if (!isPasswordConfigured) {
                                 _sessionState.value = SessionState.MustChangePassword(userId = userId, email = email)
                                 return@launch

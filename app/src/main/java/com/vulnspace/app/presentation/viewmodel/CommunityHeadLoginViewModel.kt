@@ -51,23 +51,41 @@ class CommunityHeadLoginViewModel : ViewModel() {
     fun sendEmailCode() {
         val state = _uiState.value
         if (state.isLoading || state.isGoogleLoading || state.resendSeconds > 0) return
-        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(state.email.trim()).matches()) {
-            _uiState.value = state.copy(errorMessage = "Enter your application email address.")
+        val trimmedEmail = state.email.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
+            _uiState.value = state.copy(errorMessage = "Please enter a valid email address.")
             return
         }
         viewModelScope.launch {
             _uiState.value = state.copy(isLoading = true, errorMessage = null, infoMessage = null)
             try {
                 SupabaseApi.client.auth.signInWith(OTP) {
-                    email = state.email.trim()
+                    email = trimmedEmail
+                    createUser = true
                 }
-                _uiState.value = _uiState.value.copy(isLoading = false, infoMessage = "Code requested. Check your inbox and spam folder, then enter the latest code.", resendSeconds = 60)
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    infoMessage = "Verification code requested. Check your inbox and spam folder.",
+                    resendSeconds = 60
+                )
                 repeat(60) {
                     delay(1000)
                     _uiState.value = _uiState.value.copy(resendSeconds = (_uiState.value.resendSeconds - 1).coerceAtLeast(0))
                 }
-            } catch (_: Exception) {
-                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = "Could not send code. Wait a minute and retry. If it continues, ask the admin to check email delivery settings.")
+            } catch (e: Exception) {
+                val msg = e.message?.lowercase().orEmpty()
+                val friendlyError = when {
+                    msg.contains("over_email_send_rate_limit") || msg.contains("rate limit") || msg.contains("429") ->
+                        "Email rate limit exceeded. Please wait a few minutes before requesting another code."
+                    msg.contains("error sending confirmation email") || msg.contains("smtp") || msg.contains("provider") ->
+                        "Email could not be delivered. Please ask the administrator to verify Supabase Custom SMTP settings."
+                    msg.contains("network") || msg.contains("unable to resolve") || msg.contains("connect") ->
+                        "Network error. Please check your internet connection."
+                    msg.contains("signups not allowed") || msg.contains("signup_disabled") ->
+                        "Signups are disabled. Please contact the platform administrator."
+                    else -> e.message ?: "Could not send verification code. Please try again."
+                }
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = friendlyError)
             }
         }
     }
@@ -75,20 +93,49 @@ class CommunityHeadLoginViewModel : ViewModel() {
     fun verifyEmailCode(onForceCreatePassword: () -> Unit, onSuccess: () -> Unit) {
         val state = _uiState.value
         if (state.isLoading || state.isGoogleLoading) return
-        if (state.email.isBlank() || state.code.length !in 6..10) {
-            _uiState.value = state.copy(errorMessage = "Enter your email and the code from your latest email.")
+        val trimmedEmail = state.email.trim()
+        val trimmedCode = state.code.trim()
+        if (trimmedEmail.isBlank() || trimmedCode.length !in 6..10) {
+            _uiState.value = state.copy(errorMessage = "Enter your email and the 6–10 digit code from your email.")
             return
         }
         viewModelScope.launch {
             _uiState.value = state.copy(isLoading = true, errorMessage = null, infoMessage = null)
             try {
-                SupabaseApi.client.auth.verifyEmailOtp(
-                    type = OtpType.Email.EMAIL, email = state.email.trim(), token = state.code
-                )
+                try {
+                    SupabaseApi.client.auth.verifyEmailOtp(
+                        type = OtpType.Email.EMAIL,
+                        email = trimmedEmail,
+                        token = trimmedCode
+                    )
+                } catch (verifyEx: Exception) {
+                    val verifyMsg = verifyEx.message?.lowercase().orEmpty()
+                    if (verifyMsg.contains("invalid") || verifyMsg.contains("expired")) {
+                        SupabaseApi.client.auth.verifyEmailOtp(
+                            type = OtpType.Email.SIGNUP,
+                            email = trimmedEmail,
+                            token = trimmedCode
+                        )
+                    } else {
+                        throw verifyEx
+                    }
+                }
                 _uiState.value = _uiState.value.copy(code = "")
                 handleClaimHeadGrant(onForceCreatePassword, onSuccess)
-            } catch (_: Exception) {
-                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = "Code is invalid or expired. Enter the latest code or request a new one.")
+            } catch (e: Exception) {
+                val msg = e.message?.lowercase().orEmpty()
+                val friendlyError = when {
+                    msg.contains("expired") ->
+                        "Verification code has expired. Please request a fresh code."
+                    msg.contains("invalid") || msg.contains("token") ->
+                        "Incorrect verification code. Please check your email and try again."
+                    msg.contains("429") || msg.contains("rate") ->
+                        "Too many verification attempts. Please wait a moment before trying again."
+                    msg.contains("network") || msg.contains("unable to resolve") ->
+                        "Network error. Please check your internet connection."
+                    else -> e.message ?: "Verification failed. Please check the code or request a new one."
+                }
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = friendlyError)
             }
         }
     }
@@ -98,7 +145,8 @@ class CommunityHeadLoginViewModel : ViewModel() {
         onSuccess: () -> Unit
     ) {
         val state = _uiState.value
-        if (state.email.isBlank() || state.password.isBlank()) {
+        val trimmedEmail = state.email.trim()
+        if (trimmedEmail.isBlank() || state.password.isBlank()) {
             _uiState.value = state.copy(errorMessage = "Please enter both email and password.")
             return
         }
@@ -107,7 +155,7 @@ class CommunityHeadLoginViewModel : ViewModel() {
             _uiState.value = state.copy(isLoading = true, errorMessage = null)
             try {
                 SupabaseApi.client.auth.signInWith(Email) {
-                    email = state.email.trim()
+                    email = trimmedEmail
                     password = state.password
                 }
 
@@ -116,10 +164,22 @@ class CommunityHeadLoginViewModel : ViewModel() {
                     onForceCreatePassword = onForceCreatePassword,
                     onSuccess = onSuccess
                 )
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                val msg = e.message?.lowercase().orEmpty()
+                val friendlyError = when {
+                    msg.contains("invalid login") || msg.contains("invalid_grant") || msg.contains("invalid credential") ->
+                        "Incorrect password or no password set yet. Use Option 1 (One-Time Code) to sign in and set your initial password."
+                    msg.contains("email not confirmed") ->
+                        "Email is not verified yet. Please use Option 1 (One-Time Code) to verify."
+                    msg.contains("rate") || msg.contains("429") ->
+                        "Too many login attempts. Please wait a few minutes before trying again."
+                    msg.contains("network") || msg.contains("unable to resolve") ->
+                        "Network error. Please check your internet connection."
+                    else -> e.message ?: "Authentication failed. Please check your credentials."
+                }
                 _uiState.value = state.copy(
                     isLoading = false,
-                    errorMessage = "Incorrect password or no password set yet. Use an email code to sign in."
+                    errorMessage = friendlyError
                 )
             }
         }
@@ -181,6 +241,9 @@ class CommunityHeadLoginViewModel : ViewModel() {
             val isPasswordConfigured = result["password_configured"]?.jsonPrimitive?.booleanOrNull == true
 
             if (!isClaimed && !isAlreadyHead) {
+                try {
+                    SupabaseApi.client.auth.signOut()
+                } catch (_: Exception) {}
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     isGoogleLoading = false,
@@ -197,6 +260,9 @@ class CommunityHeadLoginViewModel : ViewModel() {
                 onSuccess()
             }
         } catch (e: Exception) {
+            try {
+                SupabaseApi.client.auth.signOut()
+            } catch (_: Exception) {}
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 isGoogleLoading = false,
@@ -206,13 +272,16 @@ class CommunityHeadLoginViewModel : ViewModel() {
     }
 
     private fun sanitizeErrorMessage(rawMessage: String?): String {
-        val msg = rawMessage.orEmpty()
+        val msg = rawMessage.orEmpty().lowercase()
         return when {
-            msg.contains("Invalid or expired session", ignoreCase = true) ||
-            msg.contains("401", ignoreCase = true) ->
-                "Session expired. Please sign in with your email and password."
-            msg.contains("No unclaimed community head grant", ignoreCase = true) ->
+            msg.contains("rate limit") || msg.contains("429") ->
+                "Rate limit exceeded. Please wait a few minutes before trying again."
+            msg.contains("invalid or expired session") || msg.contains("401") || msg.contains("unauthorized") ->
+                "Session expired or unauthorized. Please sign in again."
+            msg.contains("no unclaimed community head grant") || msg.contains("no approved") ->
                 "No approved Community Head application found for this email address."
+            msg.contains("network") || msg.contains("unable to resolve") ->
+                "Network error. Please check your internet connection."
             else -> "Could not complete Community Head sign-in. Please retry; if it continues, contact the admin."
         }
     }

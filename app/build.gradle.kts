@@ -18,14 +18,40 @@ android {
         versionCode = 2
         versionName = "1.0.1"
 
-        fun configString(name: String, defaultValue: String = ""): String {
-            val value = providers.environmentVariable(name).orElse(defaultValue).get()
+        fun resolveConfig(vararg keys: String, defaultValue: String = ""): String {
+            for (key in keys) {
+                val envVal = providers.environmentVariable(key).orNull
+                if (!envVal.isNullOrBlank()) return envVal
+                val propVal = providers.gradleProperty(key).orNull
+                if (!propVal.isNullOrBlank()) return propVal
+            }
+            val dotEnv = rootProject.file(".env")
+            if (dotEnv.exists()) {
+                val envMap = mutableMapOf<String, String>()
+                dotEnv.readLines().forEach { rawLine ->
+                    val line = rawLine.trim()
+                    if (line.isNotEmpty() && !line.startsWith("#") && line.contains("=")) {
+                        val parts = line.split("=", limit = 2)
+                        envMap[parts[0].trim()] = parts[1].trim().removeSurrounding("\"").removeSurrounding("'")
+                    }
+                }
+                for (key in keys) {
+                    val v = envMap[key]
+                    if (!v.isNullOrBlank()) return v
+                }
+            }
+            return defaultValue
+        }
+
+        fun configString(vararg keys: String, defaultValue: String = ""): String {
+            val value = resolveConfig(*keys, defaultValue = defaultValue)
             require(!value.contains('\n') && !value.contains('\r')) { "Invalid build configuration" }
             return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         }
-        buildConfigField("String", "SUPABASE_URL", configString("VULNSPACE_SUPABASE_URL"))
-        buildConfigField("String", "SUPABASE_ANON_KEY", configString("VULNSPACE_SUPABASE_ANON_KEY"))
-        buildConfigField("String", "AI_CLOUD_MODEL", configString("VULNSPACE_AI_CLOUD_MODEL", "gemini-3.8-flash"))
+
+        buildConfigField("String", "SUPABASE_URL", configString("VULNSPACE_SUPABASE_URL", "SUPABASE_URL"))
+        buildConfigField("String", "SUPABASE_ANON_KEY", configString("VULNSPACE_SUPABASE_ANON_KEY", "SUPABASE_ANON_KEY"))
+        buildConfigField("String", "AI_CLOUD_MODEL", configString("VULNSPACE_AI_CLOUD_MODEL", "AI_CLOUD_MODEL", defaultValue = "gemini-3.8-flash"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
