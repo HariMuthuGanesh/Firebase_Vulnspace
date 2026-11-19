@@ -88,8 +88,6 @@ fun UsernameSetupScreen(
                     label = "Username",
                     placeholder = "e.g. h4x0r_42",
                     leadingIcon = Icons.Filled.AlternateEmail,
-                    isError = errorMessage != null,
-                    errorMessage = errorMessage,
                     enabled = !isLoading
                 )
 
@@ -115,11 +113,17 @@ fun UsernameSetupScreen(
                 }
                 Spacer(Modifier.height(32.dp))
 
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, color = DangerRed, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                }
                 PrimaryCyberButton(
                     text = "Enter Community",
                     onClick = onSubmit,
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = username.length >= 3 && (!needsCredentials || password.length >= 12),
+                    enabled = !isLoading && com.vulnspace.app.data.repository.MemberAccountRepository.validUsername(username) &&
+                        (!needsCredentials || password.length in 12..128),
                     isLoading = isLoading,
                     leadingIcon = Icons.Filled.Check
                 )

@@ -1,5 +1,14 @@
 # VulnSpace hackathon build
 
+## Join and contrast repair, 2026-11-19
+
+- Root cause of unreadable blue controls: typography embedded dark text colors, overriding Material component content colors. Typography now inherits the owning control's color, including white labels on blue buttons and selected audit filters.
+- Root cause of failed new-member joins: the dedicated hackathon Auth service had anonymous sign-ins disabled. Enabled only `auth.enable_anonymous_sign_ins` on project `lrievvxwavfpupvfjpen`; all other remote settings were left unchanged.
+- Live isolated check passed: anonymous signup, invite RPC, credential conversion, password login, and preserved user identity. Temporary test community and user were removed. Existing invites and real memberships were not modified.
+- Join errors now distinguish registration, invite validation, and credential setup. Backend internals are not displayed. Short/invalid inputs and repeated submissions are blocked locally.
+- Verification: 32 unit tests and all 5 Android 14 emulator tests passed, including rendered white-on-blue Enable/audit-filter checks and short-password submission prevention. Debug APK and test APK assembled; lint passed with 0 errors and 41 warnings. `git diff --check` passed.
+- This check verifies the isolated live join flow and the changed UI. Live AI inference, FCM delivery, and physical-device acceptance were not reverified during this repair.
+
 ## Verification recorded 2026-11-16
 
 - Fast-forward pull: already up to date at `62410cb`; no commits, pushes or rebases performed.
@@ -21,7 +30,7 @@ The Alerts inbox remains in Supabase. The scheduled worker delivers data-only FC
 
 Use separate hackathon projects and synthetic communities/accounts. Do not copy live community data. No remote migrations or deployments were performed as part of local implementation.
 
-1. Create a Supabase project. Apply all `supabase/migrations` in filename order. Existing hackathon deployments need `202611160100_content_metadata.sql` and `202611160200_reminder_eligibility.sql` after the prior migrations. The first migration preserves omitted logistics fields for older clients. The second prevents subscriptions with no future deadline or start date.
+1. Create a Supabase project. Enable anonymous sign-ins under Authentication settings; the invite onboarding flow uses a temporary authenticated identity before adding password credentials. Apply all `supabase/migrations` in filename order. Existing hackathon deployments need `202611160100_content_metadata.sql` and `202611160200_reminder_eligibility.sql` after the prior migrations. The first migration preserves omitted logistics fields for older clients. The second prevents subscriptions with no future deadline or start date.
 2. Deploy the Edge Functions in `supabase/functions`. Keep user authentication enabled for account/community operations. `deliver-notifications` uses its own `x-worker-secret`; it is the only notification worker endpoint that should be deployed with `--no-verify-jwt`.
 3. Create/register the Firebase Android app for `com.vulnspace.app`. Replace `app/google-services.json` with that project's configuration. Enable Firebase AI Logic with the Gemini Developer API and configure App Check. Register the debug App Check token locally for development; use Play Integrity for a properly signed/distributed release. Do not put a Gemini API key in Android.
 4. Enable FCM HTTP v1. Store the sender service-account JSON only as the Supabase secret `FCM_SERVICE_ACCOUNT_JSON`. Store a generated worker secret as both `NOTIFICATION_WORKER_SECRET` and the matching Vault secret used by `supabase/templates/notification-schedule.sql`; configure that template's project URL and schedule.
@@ -35,7 +44,7 @@ $env:VULNSPACE_AI_CLOUD_MODEL = 'gemini-3.8-flash' # optional default
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --console=plain
 ```
 
-The root `.env` is not automatically loaded by Gradle. It can contain server secrets and must never be packaged. Missing Android backend configuration displays “App setup is incomplete”; there is no fallback to the original Supabase project. APK: `app/build/outputs/apk/debug/app-debug.apk`.
+Gradle reads the explicitly named public client settings from the root `.env` as a fallback to environment/Gradle properties. It can contain server secrets and must never be packaged. Missing Android backend configuration displays “App setup is incomplete”; there is no fallback to the original Supabase project. APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Reproducible checks
 

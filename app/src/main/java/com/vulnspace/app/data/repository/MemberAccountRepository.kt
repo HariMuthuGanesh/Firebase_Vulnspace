@@ -9,6 +9,9 @@ import io.github.jan.supabase.postgrest.rpc
 import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.*
 import java.util.Locale
+import com.vulnspace.app.domain.model.JoinFailure
+import io.github.jan.supabase.auth.exception.AuthRestException
+import kotlinx.coroutines.CancellationException
 
 class MemberAccountRepository {
     private suspend fun recoveryRequest(body: JsonObject): JsonObject {
@@ -51,19 +54,41 @@ class MemberAccountRepository {
         fun validUsername(username: String) = Regex("^[a-zA-Z0-9_-]{3,24}$").matches(username.trim())
     }
     suspend fun join(code: String, username: String, password: String) {
-        require(validUsername(username)) { "Use 3?24 letters, numbers, underscores or hyphens." }
+        require(validUsername(username)) { "Use 3 to 24 letters, numbers, underscores or hyphens." }
+        require(code.trim().isNotEmpty()) { "Enter an invite code." }
         val auth = SupabaseApi.client.auth
+        auth.awaitInitialization()
         val needsCredentials = auth.currentUserOrNull()?.email.isNullOrBlank()
-        if (needsCredentials) require(password.length in 12..128) { "Use a password with 12?128 characters." }
-        if (auth.currentSessionOrNull() == null) auth.signInAnonymously()
-        SupabaseApi.client.postgrest.rpc("join_community_atomic", buildJsonObject {
-            put("p_code", code.trim()); put("p_username", normalizedUsername(username))
-        })
-        if (needsCredentials) secureAccount(username, password)
+        if (needsCredentials) require(password.length in 12..128) { "Use a password with 12 to 128 characters." }
+        try {
+            if (auth.currentSessionOrNull() == null) auth.signInAnonymously()
+        } catch (e: CancellationException) { throw e
+        } catch (e: AuthRestException) {
+            throw IllegalStateException(JoinFailure.authentication(e.errorCode?.value))
+        } catch (_: Exception) {
+            throw IllegalStateException(JoinFailure.authentication(null))
+        }
+        try {
+            SupabaseApi.client.postgrest.rpc("join_community_atomic", buildJsonObject {
+                put("p_code", code.trim().uppercase(Locale.ROOT)); put("p_username", normalizedUsername(username))
+            })
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            throw IllegalStateException(JoinFailure.invitation(e.message))
+        }
+        if (needsCredentials) {
+            try { secureAccount(username, password)
+            } catch (e: CancellationException) { throw e
+            } catch (e: IllegalArgumentException) { throw e
+            } catch (e: IllegalStateException) { throw e
+            } catch (_: Exception) {
+                throw IllegalStateException("Your invite was accepted, but account setup failed. Retry to finish setup.")
+            }
+        }
     }
     suspend fun secureAccount(username: String, password: String) {
-        require(validUsername(username)) { "Use 3?24 letters, numbers, underscores or hyphens." }
-        require(password.length in 12..128) { "Use a password with 12?128 characters." }
+        require(validUsername(username)) { "Use 3 to 24 letters, numbers, underscores or hyphens." }
+        require(password.length in 12..128) { "Use a password with 12 to 128 characters." }
         val response = SupabaseApi.client.functions.invoke("configure-member-account", buildJsonObject {
             put("username", normalizedUsername(username)); put("password", password)
         })

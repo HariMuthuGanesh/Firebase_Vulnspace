@@ -16,9 +16,9 @@ class UsernameSetupViewModel : ViewModel() {
     val error: StateFlow<String?> = _error
     fun submit(inviteCode: String, username: String, password: String, onSuccess: () -> Unit) {
         if (_isLoading.value) return
+        _isLoading.value = true
+        _error.value = null
         viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
             try {
                 repository.join(inviteCode, username, password)
                 onSuccess()
@@ -26,7 +26,7 @@ class UsernameSetupViewModel : ViewModel() {
             } catch (e: IllegalArgumentException) { _error.value = e.message
             } catch (e: IllegalStateException) { _error.value = e.message
             } catch (_: Exception) {
-                _error.value = "Could not join. Check the invite code and username, then try again."
+                _error.value = "Could not finish joining. Check your connection and try again."
             } finally { _isLoading.value = false }
         }
     }
