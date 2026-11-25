@@ -77,10 +77,6 @@ fun SubmitUrlScreen(
             HorizontalDivider(color = BlueBorder)
 
             Column(modifier = Modifier.padding(16.dp)) {
-                if (state.step == SubmitStep.IDLE || state.step == SubmitStep.FAILED) {
-                    SecondaryCyberButton(text = "Add manually", onClick = onManual, modifier = Modifier.fillMaxWidth(), leadingIcon = Icons.Default.Edit)
-                    Spacer(Modifier.height(16.dp))
-                }
                 // URL input
                 OutlinedCyberTextField(
                     value = state.url,
@@ -132,12 +128,14 @@ fun SubmitUrlScreen(
                     SecondaryCyberButton(text = "Submit another link", onClick = onReset, modifier = Modifier.fillMaxWidth())
                 } else if (!isAnalyzing) {
                     PrimaryCyberButton(
-                        text = "Analyze Link",
+                        text = if (state.step == SubmitStep.FAILED) "Retry extraction" else "Analyze Link",
                         onClick = onSubmit,
                         modifier = Modifier.fillMaxWidth(),
                         enabled = state.isUrlValid,
                         leadingIcon = Icons.Filled.Search
                     )
+                    Spacer(Modifier.height(8.dp))
+                    SecondaryCyberButton(text = "Add manually", onClick = onManual, modifier = Modifier.fillMaxWidth(), leadingIcon = Icons.Default.Edit)
                 }
             }
         }
@@ -269,7 +267,6 @@ fun InferenceSourceBadge(source: ExtractionSource) {
     val label = when (source) {
         ExtractionSource.ON_DEVICE -> "Analyzed on device"
         ExtractionSource.CLOUD -> "Analyzed in cloud"
-        ExtractionSource.METADATA_ONLY -> "Page metadata only"
     }
     Surface(color = LightBlue, shape = RoundedCornerShape(8.dp)) {
         Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

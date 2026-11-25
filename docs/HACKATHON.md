@@ -1,5 +1,11 @@
 # VulnSpace hackathon build
 
+## Extraction verification, 2026-11-25
+
+The debug app and instrumentation APKs assembled. All 34 JVM tests and six emulator UI tests passed, including retry after inference failure and keeping the submitted URL for manual entry. Android lint reported zero errors and 41 warnings.
+
+The emulator debug token was subsequently registered and App Check exchange succeeded. The configured gemini-3.8-flash request timed out after 100 seconds in a direct diagnostic. gemini-3.5-flash-lite responded in about three seconds and is now the default cloud model. Live Android tests passed for the fixed event evidence (category and deadline checks) and both supplied URLs, CTFtime event 3512 and the HebeSec LinkedIn post (validated model responses). Physical-device Nano inference still needs a supported phone.
+
 ## Join and contrast repair, 2026-11-19
 
 - Root cause of unreadable blue controls: typography embedded dark text colors, overriding Material component content colors. Typography now inherits the owning control's color, including white labels on blue buttons and selected audit filters.
@@ -20,7 +26,7 @@
 
 ## Architecture
 
-Android fetches public HTTPS HTML with validated DNS, redirects, time and decoded-size limits. Structured page evidence is sent to Firebase AI Logic with `PREFER_ON_DEVICE`. Available Gemini Nano inference runs in the foreground; unsupported/unavailable devices use the configured cloud model. Invalid or failed inference leaves an editable metadata-only draft. A new URL still needs network access. The result label reflects execution, not a selectable demo mode.
+Android fetches public HTTPS HTML with validated DNS, redirects, time and decoded-size limits. Structured page evidence is sent to Firebase AI Logic with `PREFER_ON_DEVICE`. On startup the app asks AICore to download the model on eligible devices when available for download. Available Gemini Nano inference runs in the foreground; unsupported/unavailable devices use the configured cloud model. A successful extraction requires a model-generated title and category. Invalid output, timeout or service failure leaves the link available for retry or explicit manual entry. A new URL still needs network access. The result label reflects execution, not a selectable demo mode.
 
 The member reviews all fields and explicitly publishes. Supabase Auth, PostgreSQL RLS and the `save_content` RPC remain authoritative for membership and publishing. Client AI output cannot establish link safety. `location` and nullable `is_online` now round-trip through the RPC; dates require explicit offsets and are stored as instants.
 
@@ -40,7 +46,7 @@ Use separate hackathon projects and synthetic communities/accounts. Do not copy 
 ```powershell
 $env:VULNSPACE_SUPABASE_URL = 'https://YOUR-HACKATHON-PROJECT.supabase.co'
 $env:VULNSPACE_SUPABASE_ANON_KEY = 'YOUR-PUBLIC-ANON-OR-PUBLISHABLE-KEY'
-$env:VULNSPACE_AI_CLOUD_MODEL = 'gemini-3.8-flash' # optional default
+$env:VULNSPACE_AI_CLOUD_MODEL = 'gemini-3.5-flash-lite' # optional default
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --console=plain
 ```
 
@@ -66,6 +72,12 @@ PGlite tests create isolated in-memory databases and apply the complete migratio
 ## Device acceptance and demonstration
 
 Use `test_phone` for emulator checks. A supported physical device with a downloaded AICore model is required to verify actual on-device inference. Do not present fixture tests or a cloud response as a Nano demonstration.
+
+For a focused live inference check, install the debug app and instrumentation APK on the test device, open the app in the foreground, then run the command below. Use `ON_DEVICE` on a supported phone with the model downloaded, or `CLOUD` on an emulator with registered App Check. The test supplies fixed event text and calls the real model. It checks the reported source, classification, and deadline. The regular test suite skips this live request.
+
+```powershell
+adb shell am instrument -w -e class com.vulnspace.app.LiveExtractionTest -e expectedInferenceSource CLOUD com.vulnspace.app.test/androidx.test.runner.AndroidJUnitRunner
+```
 
 - Fresh member registration, restart/login, session recovery, head approval, invitation, roster/search and member removal; verify cross-community denial.
 - Submit a public CTF/hackathon page and a security-tool/write-up page. Check category, title, tags, logistics and timezone-aware dates. Missing dates stay empty. Review, edit and publish; reload/edit to verify persistence.

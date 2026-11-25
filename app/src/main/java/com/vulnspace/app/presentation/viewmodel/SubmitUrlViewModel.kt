@@ -27,7 +27,6 @@ data class SubmitUrlUiState(
     val isPublishing: Boolean = false,
     val metadata: ExtractedMetadata? = null,
     val errorMessage: String? = null,
-    val selectedCategory: String = "",
     val inferenceSource: ExtractionSource? = null
 )
 
@@ -38,7 +37,7 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
 
     fun startManual(communityId: String) {
         extractionJob?.cancel()
-        _uiState.value = SubmitUrlUiState(communityId = communityId, manual = true, step = SubmitStep.READY, metadata = ExtractedMetadata())
+        _uiState.value = SubmitUrlUiState(url = _uiState.value.url, communityId = communityId, manual = true, step = SubmitStep.READY, metadata = ExtractedMetadata())
     }
     fun edit(content: com.vulnspace.app.domain.model.Content) {
         extractionJob?.cancel()
@@ -62,8 +61,6 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
                 step = SubmitStep.IDLE, metadata = null, inferenceSource = null)
         }
     }
-
-    fun onCategoryChange(cat: String) = _uiState.update { it.copy(selectedCategory = cat) }
 
     fun onMetadataChange(metadata: ExtractedMetadata) {
         if (!_uiState.value.isPublishing) _uiState.update { it.copy(metadata = metadata) }
@@ -93,12 +90,13 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
             try {
                 val extractionResult = extractor.extract(url)
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                extractionResult.onSuccess { extracted ->
+                extractionResult.onSuccess { result ->
+                    val extracted = result.details
                     if (_uiState.value.url.trim() != url) return@onSuccess
                     val metadata = ExtractedMetadata(
                         title = extracted.title,
                         description = extracted.description,
-                        category = _uiState.value.selectedCategory.ifBlank { extracted.category.name },
+                        category = extracted.category.name,
                         organizer = extracted.organizer,
                         registrationDeadline = extracted.registrationDeadline.orEmpty(),
                         startDate = extracted.startDate.orEmpty(),
@@ -113,15 +111,17 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
                             step = SubmitStep.READY,
                             url = url,
                             metadata = metadata,
-                            inferenceSource = extracted.inferenceSource,
+                            inferenceSource = result.inferenceSource,
                             errorMessage = null
                         )
                     }
-                }.onFailure {
+                }.onFailure { failure ->
                     _uiState.update {
                         it.copy(
                             step = SubmitStep.FAILED,
-                            errorMessage = "Could not read this page. Retry or add details manually."
+                            errorMessage = if (failure is InferenceFailedException)
+                                "AI extraction failed. Retry or add details manually."
+                            else "Could not read this page. Retry or add details manually."
                         )
                     }
                 }

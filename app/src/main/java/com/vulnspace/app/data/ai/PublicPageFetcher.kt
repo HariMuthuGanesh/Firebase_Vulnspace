@@ -89,7 +89,7 @@ class PublicPageFetcher : PageFetcher {
     internal data class PageResponse(val redirect: String? = null, val html: String = "")
     private suspend fun request(url: HttpUrl): PageResponse = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(Request.Builder().url(url).header("Accept", "text/html,application/xhtml+xml")
-            .header("User-Agent", "VulnSpace/1.0").build())
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36 VulnSpace/1.0").build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resumeWithException(e) }
@@ -120,17 +120,35 @@ class PublicPageFetcher : PageFetcher {
 
         fun pageText(html: String, url: String): PageText {
             val doc = Jsoup.parse(html, url)
-            val title = doc.select("meta[property=og:title]").attr("content").ifBlank { doc.title() }.take(200)
-            val description = doc.select("meta[property=og:description],meta[name=description]").attr("content").take(2000)
-            val organizer = doc.select("meta[property=og:site_name]").attr("content").take(200)
+            val title = doc.select("meta[property=og:title],meta[name=twitter:title]").attr("content")
+                .ifBlank { doc.title() }
+                .ifBlank { doc.select("h1").firstOrNull()?.text().orEmpty() }
+                .take(200)
+            val description = doc.select("meta[property=og:description],meta[name=description],meta[name=twitter:description]")
+                .attr("content")
+                .ifBlank { doc.select("meta[name=abstract]").attr("content") }
+                .take(2000)
+            val organizer = doc.select("meta[property=og:site_name],meta[name=author]").attr("content")
+                .ifBlank { doc.select("span.author, a.author").firstOrNull()?.text().orEmpty() }
+                .take(200)
             val structured = doc.select("script[type=application/ld+json]").joinToString("\n") { it.data() }.take(3500)
+            val domainTags = doc.select("a.topic-tag, .tag, a[rel=tag]").map { it.text().trim() }
+                .filter { it.isNotBlank() }.distinct().take(8).joinToString(", ")
             doc.select("script,style,nav,footer,header,svg,noscript,form").remove()
             val eventLines = doc.select("time,p,li,td,h1,h2,h3").map { it.text() }
-                .filter { it.contains(Regex("deadline|registration|starts?|ends?|dates?|timezone|UTC|GMT", RegexOption.IGNORE_CASE)) }
+                .filter { it.contains(Regex("deadline|registration|starts?|ends?|dates?|timezone|UTC|GMT|schedule", RegexOption.IGNORE_CASE)) }
                 .distinct().joinToString("\n").take(2500)
             val main = doc.selectFirst("main,article")?.text() ?: doc.body()?.text().orEmpty()
-            return PageText(title, description, organizer,
-                "$title\n$description\n$structured\n$eventLines\n${main.take(4000)}")
+            val textContent = buildString {
+                appendLine(title)
+                if (description.isNotBlank()) appendLine(description)
+                if (organizer.isNotBlank()) appendLine("Publisher or author: $organizer")
+                if (domainTags.isNotBlank()) appendLine("Tags: $domainTags")
+                if (structured.isNotBlank()) appendLine(structured)
+                if (eventLines.isNotBlank()) appendLine(eventLines)
+                appendLine(main.take(4000))
+            }
+            return PageText(title, description, organizer, textContent.trim())
         }
     }
 }

@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("com.google.devtools.ksp")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -51,7 +52,7 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", configString("VULNSPACE_SUPABASE_URL", "SUPABASE_URL"))
         buildConfigField("String", "SUPABASE_ANON_KEY", configString("VULNSPACE_SUPABASE_ANON_KEY", "SUPABASE_ANON_KEY"))
-        buildConfigField("String", "AI_CLOUD_MODEL", configString("VULNSPACE_AI_CLOUD_MODEL", "AI_CLOUD_MODEL", defaultValue = "gemini-3.8-flash"))
+        buildConfigField("String", "AI_CLOUD_MODEL", configString("VULNSPACE_AI_CLOUD_MODEL", "AI_CLOUD_MODEL", defaultValue = "gemini-3.5-flash-lite"))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -101,6 +102,7 @@ android {
 
 dependencies {
     implementation("com.google.firebase:firebase-messaging:24.0.0")
+    ksp("com.google.firebase:firebase-ai-ksp-processor:17.0.0")
     implementation("com.google.firebase:firebase-ai:18.2.0")
     implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
     implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
