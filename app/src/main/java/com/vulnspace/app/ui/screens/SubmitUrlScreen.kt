@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vulnspace.app.presentation.viewmodel.*
+import com.vulnspace.app.data.ai.ExtractionQuality
 import com.vulnspace.app.data.ai.ExtractionSource
 import com.vulnspace.app.ui.components.*
 import com.vulnspace.app.ui.theme.*
@@ -113,6 +114,8 @@ fun SubmitUrlScreen(
                     MetadataPreviewCard(
                         metadata = state.metadata,
                         inferenceSource = state.inferenceSource,
+                        extractionQuality = state.extractionQuality,
+                        infoMessage = state.infoMessage,
                         onMetadataChange = onMetadataChange
                     )
                     Spacer(Modifier.height(16.dp))
@@ -170,11 +173,69 @@ private fun BlockedUrlCard(onReset: () -> Unit) {
 private fun MetadataPreviewCard(
     metadata: ExtractedMetadata,
     inferenceSource: ExtractionSource?,
+    extractionQuality: ExtractionQuality? = null,
+    infoMessage: String? = null,
     onMetadataChange: (ExtractedMetadata) -> Unit
 ) {
     CyberCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (inferenceSource != null) InferenceSourceBadge(inferenceSource)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (inferenceSource != null) InferenceSourceBadge(inferenceSource)
+                if (extractionQuality != null) ExtractionQualityBadge(extractionQuality)
+            }
+
+            if (!infoMessage.isNullOrBlank()) {
+                Surface(
+                    color = LightBlue.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, BlueBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(Icons.Filled.Info, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                        Text(infoMessage, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                    }
+                }
+            }
+
+            if (metadata.evidence.isNotBlank() || metadata.supplementarySourceUrl.isNotBlank()) {
+                Surface(
+                    color = LightBlue.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, BlueBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(Icons.Filled.Verified, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text("Verified Source Evidence", style = MaterialTheme.typography.labelMedium, color = PrimaryBlue)
+                            if (metadata.evidence.isNotBlank()) {
+                                Text(metadata.evidence, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                            }
+                            if (metadata.supplementarySourceUrl.isNotBlank()) {
+                                Text(
+                                    "Supplementary source: ${metadata.supplementarySourceUrl}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PrimaryBlue
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Text("Review details", style = MaterialTheme.typography.titleMedium)
             OutlinedCyberTextField(
                 value = metadata.title,
@@ -223,12 +284,41 @@ private fun MetadataPreviewCard(
                     }
                 }
             }
+
             if (metadata.category in listOf("CTF", "HACKATHON", "INTERNSHIP", "CONFERENCE", "WORKSHOP")) {
+                if (metadata.eligibility.isNotBlank() || metadata.eventPlatform.isNotBlank() || metadata.registrationUrl.isNotBlank()) {
+                    Text("Event Intelligence", style = MaterialTheme.typography.titleSmall, color = PrimaryBlue)
+                }
+                if (metadata.eligibility.isNotBlank()) {
+                    OutlinedCyberTextField(
+                        value = metadata.eligibility,
+                        onValueChange = { onMetadataChange(metadata.copy(eligibility = it)) },
+                        label = "Eligibility (e.g. Open to all, Students)",
+                        leadingIcon = Icons.Filled.School
+                    )
+                }
+                if (metadata.eventPlatform.isNotBlank()) {
+                    OutlinedCyberTextField(
+                        value = metadata.eventPlatform,
+                        onValueChange = { onMetadataChange(metadata.copy(eventPlatform = it)) },
+                        label = "Platform (e.g. CTFd, CTFtime, Devpost)",
+                        leadingIcon = Icons.Filled.Computer
+                    )
+                }
+                if (metadata.registrationUrl.isNotBlank()) {
+                    OutlinedCyberTextField(
+                        value = metadata.registrationUrl,
+                        onValueChange = { onMetadataChange(metadata.copy(registrationUrl = it)) },
+                        label = "Registration Link",
+                        leadingIcon = Icons.Filled.OpenInNew
+                    )
+                }
+
+                Text("Event Dates & Deadlines", style = MaterialTheme.typography.titleSmall, color = PrimaryBlue)
                 DateTimeField(value = metadata.registrationDeadline, onChange = { onMetadataChange(metadata.copy(registrationDeadline = it)) }, label = "Registration deadline")
                 DateTimeField(value = metadata.startDate, onChange = { onMetadataChange(metadata.copy(startDate = it)) }, label = "Starts")
                 DateTimeField(value = metadata.endDate, onChange = { onMetadataChange(metadata.copy(endDate = it)) }, label = "Ends")
             }
-
         }
     }
 }
@@ -271,5 +361,19 @@ fun InferenceSourceBadge(source: ExtractionSource) {
     Surface(color = LightBlue, shape = RoundedCornerShape(8.dp)) {
         Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             color = PrimaryBlue, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+fun ExtractionQualityBadge(quality: ExtractionQuality) {
+    val (label, bg, fg) = when (quality) {
+        ExtractionQuality.FULL_CONTENT -> Triple("Full page extracted", LightBlue, PrimaryBlue)
+        ExtractionQuality.PARTIAL -> Triple("Partial content", LightBlue.copy(alpha = 0.6f), PrimaryBlue)
+        ExtractionQuality.METADATA_ONLY -> Triple("Metadata only", LightBlue.copy(alpha = 0.4f), PrimaryBlue)
+        ExtractionQuality.FAILED -> Triple("Extraction failed", LightBlue.copy(alpha = 0.2f), DangerRed)
+    }
+    Surface(color = bg, shape = RoundedCornerShape(8.dp)) {
+        Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            color = fg, style = MaterialTheme.typography.labelMedium)
     }
 }

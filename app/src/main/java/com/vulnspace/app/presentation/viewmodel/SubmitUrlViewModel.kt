@@ -27,7 +27,9 @@ data class SubmitUrlUiState(
     val isPublishing: Boolean = false,
     val metadata: ExtractedMetadata? = null,
     val errorMessage: String? = null,
-    val inferenceSource: ExtractionSource? = null
+    val infoMessage: String? = null,
+    val inferenceSource: ExtractionSource? = null,
+    val extractionQuality: ExtractionQuality? = null
 )
 
 class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContentExtractor()) : ViewModel() {
@@ -56,9 +58,9 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
         extractionJob?.cancel()
         val valid = runCatching { PublicPagePolicy.url(url.trim()) }.isSuccess
         _uiState.update {
-            if (it.manual) it.copy(url = url, isUrlValid = valid, errorMessage = null)
-            else it.copy(url = url, isUrlValid = valid, errorMessage = null,
-                step = SubmitStep.IDLE, metadata = null, inferenceSource = null)
+            if (it.manual) it.copy(url = url, isUrlValid = valid, errorMessage = null, infoMessage = null)
+            else it.copy(url = url, isUrlValid = valid, errorMessage = null, infoMessage = null,
+                step = SubmitStep.IDLE, metadata = null, inferenceSource = null, extractionQuality = null)
         }
     }
 
@@ -85,7 +87,7 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
             return
         }
 
-        _uiState.update { it.copy(communityId = communityId, step = SubmitStep.ANALYZING_PAGE, errorMessage = null) }
+        _uiState.update { it.copy(communityId = communityId, step = SubmitStep.ANALYZING_PAGE, errorMessage = null, infoMessage = null) }
         extractionJob = viewModelScope.launch {
             try {
                 val extractionResult = extractor.extract(url)
@@ -104,30 +106,64 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
                         mode = extracted.isOnline?.let { if (it) "ONLINE" else "OFFLINE" }.orEmpty(),
                         location = extracted.location,
                         tags = extracted.tags.joinToString(", "),
-                        safetyStatus = "UNKNOWN"
+                        safetyStatus = "UNKNOWN",
+                        eligibility = extracted.eligibility,
+                        eventPlatform = extracted.eventPlatform,
+                        registrationUrl = extracted.registrationUrl,
+                        evidence = extracted.evidence,
+                        extractionQuality = result.extractionQuality.name,
+                        supplementarySourceUrl = result.supplementarySourceUrl.orEmpty()
+                    )
+                    val isEvent = extracted.category in setOf(
+                        ExtractionCategory.CTF, ExtractionCategory.HACKATHON,
+                        ExtractionCategory.INTERNSHIP, ExtractionCategory.CONFERENCE, ExtractionCategory.WORKSHOP
+                    )
+                    val hasAnyEventDate = !extracted.startDate.isNullOrBlank() || !extracted.endDate.isNullOrBlank()
+                    val needsReview = result.extractionQuality == ExtractionQuality.METADATA_ONLY ||
+                        (isEvent && !hasAnyEventDate && result.extractionQuality != ExtractionQuality.FULL_CONTENT)
+                    val finalStep = if (needsReview) SubmitStep.NEEDS_REVIEW else SubmitStep.READY
+                    val infoMsg = when {
+                        result.hasConflictingDates ->
+                            "Conflicting event dates were found across public sources. Please verify dates before publishing."
+                        needsReview ->
+                            "Webpage has dynamic content. Basic details recovered; please review and add event dates."
+                        isEvent && hasAnyEventDate && extracted.registrationDeadline.isNullOrBlank() ->
+                            "Event details recovered, but the registration deadline could not be verified."
+                        else -> null
+                    }
+                    ExtractionLogger.log(
+                        "VIEWMODEL_STATE",
+                        "FINAL_STEP=$finalStep, Source=${result.inferenceSource}, Quality=${result.extractionQuality}, HasDates=$hasAnyEventDate, HasDeadline=${!extracted.registrationDeadline.isNullOrBlank()}"
                     )
                     _uiState.update {
                         it.copy(
-                            step = SubmitStep.READY,
+                            step = finalStep,
                             url = url,
                             metadata = metadata,
                             inferenceSource = result.inferenceSource,
-                            errorMessage = null
+                            extractionQuality = result.extractionQuality,
+                            errorMessage = null,
+                            infoMessage = infoMsg
                         )
                     }
                 }.onFailure { failure ->
+                    val rootCause = failure.cause ?: failure
+                    ExtractionLogger.logError("VIEWMODEL_STATE_FAILED", rootCause)
                     _uiState.update {
                         it.copy(
                             step = SubmitStep.FAILED,
-                            errorMessage = if (failure is InferenceFailedException)
-                                "AI extraction failed. Retry or add details manually."
-                            else "Could not read this page. Retry or add details manually."
+                            errorMessage = when (failure) {
+                                is InferenceFailedException -> userFacingInferenceError(failure)
+                                is PageFetchException -> failure.message ?: "Could not read this page. Retry or add details manually."
+                                else -> "Could not read this page. Retry or add details manually."
+                            }
                         )
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ExtractionLogger.logError("VIEWMODEL_STATE_FAILED", e)
                 _uiState.update {
                     it.copy(
                         step = SubmitStep.FAILED,
@@ -161,5 +197,28 @@ class SubmitUrlViewModel(private val extractor: ContentExtractor = HybridContent
         if (_uiState.value.isPublishing) return
         extractionJob?.cancel()
         _uiState.value = SubmitUrlUiState()
+    }
+
+    internal fun userFacingInferenceError(failure: InferenceFailedException): String {
+        val cause = failure.cause ?: return "AI extraction failed. Retry or add details manually."
+        if (isAppCheckFailure(cause)) {
+            return if (com.vulnspace.app.BuildConfig.DEBUG) {
+                "App verification failed (App Check). Register this device's debug token in Firebase Console, then retry or add details manually."
+            } else {
+                "App verification failed. Update the app or add details manually."
+            }
+        }
+        val className = cause.javaClass.simpleName
+        return when {
+            className.contains("APINotConfigured") || className.contains("ServiceDisabled") ->
+                "Firebase AI Logic API is not enabled for this project. Add details manually."
+            className.contains("QuotaExceeded") ->
+                "AI extraction quota exceeded. Retry shortly or add details manually."
+            className.contains("RequestTimeout") || className.contains("Timeout") ->
+                "AI extraction timed out. Retry extraction or add details manually."
+            className.contains("UnsupportedUserLocation") ->
+                "AI extraction is unavailable in this region. Add details manually."
+            else -> "AI extraction failed. Retry or add details manually."
+        }
     }
 }

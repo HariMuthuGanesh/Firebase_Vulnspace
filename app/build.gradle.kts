@@ -54,6 +54,11 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", configString("VULNSPACE_SUPABASE_ANON_KEY", "SUPABASE_ANON_KEY"))
         buildConfigField("String", "AI_CLOUD_MODEL", configString("VULNSPACE_AI_CLOUD_MODEL", "AI_CLOUD_MODEL", defaultValue = "gemini-3.5-flash-lite"))
 
+        val appCheckDebugToken = resolveConfig("VULNSPACE_APP_CHECK_DEBUG_TOKEN", "APP_CHECK_DEBUG_TOKEN", defaultValue = "")
+        if (appCheckDebugToken.isNotBlank()) {
+            resValue("string", "firebase_app_check_debug_token", appCheckDebugToken)
+        }
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
@@ -97,6 +102,9 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 }
 
